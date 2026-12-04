@@ -43,7 +43,15 @@ public class Main {
 
         // TODO Q9 (★★) : statistiques des lignes calculées en SQL sur transit.db (SELECT, JOIN, GROUP BY) — voir docs/QUESTIONS.md
         Simulation simulation = new Simulation(map, settings);
-        simulation.start();
+        Thread engine = simulation.start();
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            engine.interrupt();
+            try {
+                engine.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, "simulation-shutdown"));
 
         SwingUtilities.invokeLater(() -> new MainWindow(map, simulation, choice.get().label()).setVisible(true));
     }

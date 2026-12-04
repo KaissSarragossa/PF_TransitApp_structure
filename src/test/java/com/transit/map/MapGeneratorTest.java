@@ -1,6 +1,7 @@
 package com.transit.map;
 
 import com.transit.settings.Settings;
+import com.transit.settings.Scenarios;
 import com.transit.model.BusLine;
 import com.transit.model.CityMap;
 import com.transit.model.Edge;
@@ -15,6 +16,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.IntFunction;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -52,20 +55,26 @@ class MapGeneratorTest {
         }
     }
 
-    @Test
-    void graphIsConnected() {
+    @ParameterizedTest
+    @ValueSource(strings = {"defaut", "damier"})
+    void graphIsConnected(String scenario) {
+        Settings settings = Scenarios.load(scenario);
+        CityMap map = MapGenerator.generate(settings.city(), settings.seed());
         assertEquals(map.nodeCount(), reachableFrom(0, id -> map.neighbors(id)).size());
     }
 
-    @Test
-    void roadsNeverCrossOutsideIntersections() {
+    @ParameterizedTest
+    @ValueSource(strings = {"defaut", "damier"})
+    void roadsNeverCrossOutsideIntersections(String scenario) {
+        Settings settings = Scenarios.load(scenario);
+        CityMap map = MapGenerator.generate(settings.city(), settings.seed());
         List<Edge> edges = map.edges();
         for (int i = 0; i < edges.size(); i++) {
             for (int j = i + 1; j < edges.size(); j++) {
                 Edge e = edges.get(i), f = edges.get(j);
                 boolean shareNode = e.a() == f.a() || e.a() == f.b() || e.b() == f.a() || e.b() == f.b();
                 if (!shareNode) {
-                    assertFalse(properlyIntersect(e, f), e + " crosses " + f);
+                    assertFalse(properlyIntersect(map, e, f), e + " crosses " + f);
                 }
             }
         }
@@ -123,7 +132,7 @@ class MapGeneratorTest {
         return seen;
     }
 
-    private boolean properlyIntersect(Edge e, Edge f) {
+    private static boolean properlyIntersect(CityMap map, Edge e, Edge f) {
         Node p1 = map.node(e.a()), p2 = map.node(e.b()), q1 = map.node(f.a()), q2 = map.node(f.b());
         double d1 = cross(q1, q2, p1), d2 = cross(q1, q2, p2), d3 = cross(p1, p2, q1), d4 = cross(p1, p2, q2);
         return d1 * d2 < 0 && d3 * d4 < 0;

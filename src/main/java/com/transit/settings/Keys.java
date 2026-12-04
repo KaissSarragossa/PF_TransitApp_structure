@@ -29,7 +29,7 @@ final class Keys {
         }
     }
 
-    private String raw(String key) {
+    String raw(String key) {
         String value = properties.getProperty(key);
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException("Clé manquante : " + key);

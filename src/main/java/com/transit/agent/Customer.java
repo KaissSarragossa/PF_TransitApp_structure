@@ -1,5 +1,7 @@
 package com.transit.agent;
 
+import com.transit.engine.EventLog;
+import com.transit.engine.EventLog.Event;
 import com.transit.metrics.Metrics;
 import com.transit.trip.BusRide;
 import com.transit.trip.Fares;
@@ -19,9 +21,8 @@ import java.util.concurrent.atomic.AtomicReference;
  *       chercher et le dépose. C'est l'Uber qui fait avancer ces étapes.</li>
  * </ul>
  *
- * <p>Concurrence : les clients sont évalués en parallèle, les Uber aussi, et plusieurs Uber peuvent
- * vouloir réserver le même client pendant le même tick (race n° 2). Les champs ordinaires sont écrits
- * et lus dans des phases différentes ; le fork/join de chaque phase parallèle ordonne ces accès.
+ * <p>Le moteur attribue les demandes avant de lancer les déplacements des Uber. Il attend la fin
+ * des tâches de chaque phase avant que les agents partagent leurs nouveaux états.
  */
 public final class Customer implements Agent {
 
@@ -39,6 +40,7 @@ public final class Customer implements Agent {
     private final BusStops stops;
     private final Metrics metrics;
     private final Fares fares;
+    private final EventLog eventLog;
 
     private final AtomicReference<State> state = new AtomicReference<>(State.WAITING);
     private int rideIndex;
@@ -50,6 +52,11 @@ public final class Customer implements Agent {
 
     /** @param trip non vide, chaque course partant de là où la précédente se termine */
     public Customer(int id, List<? extends Ride> trip, long spawnTick, BusStops stops, Metrics metrics, Fares fares) {
+        this(id, trip, spawnTick, stops, metrics, fares, null);
+    }
+
+    public Customer(int id, List<? extends Ride> trip, long spawnTick, BusStops stops, Metrics metrics,
+                    Fares fares, EventLog eventLog) {
         if (trip.isEmpty()) {
             throw new IllegalArgumentException("Customer " + id + " has nowhere to go");
         }
@@ -60,6 +67,7 @@ public final class Customer implements Agent {
         this.stops = stops;
         this.metrics = metrics;
         this.fares = fares;
+        this.eventLog = eventLog;
     }
 
    /**
@@ -97,6 +105,7 @@ public final class Customer implements Agent {
                 setState(State.IN_TRANSIT);
                 metrics.recordBoarding(currentTick - waitingSince);
                 payBusFareOnce();
+                publish(currentTick, "monte dans le " + candidate.id());
                 return;
             }
         }
@@ -128,6 +137,7 @@ public final class Customer implements Agent {
     void pickedUp(long currentTick) {
         setState(State.IN_TRANSIT);
         uberPickupTick = currentTick;
+        publish(currentTick, "monte dans un Uber");
         metrics.recordBoarding(currentTick - waitingSince);
     }
 
@@ -155,11 +165,19 @@ public final class Customer implements Agent {
         if (rideIndex == trip.size() - 1) {
             setState(State.ARRIVED);
             metrics.recordDelivery(currentTick - spawnTick, paidCents);
+            publish(currentTick, "arrive à destination");
         } else {
             rideIndex++;
             waitingSince = currentTick;
             setState(State.WAITING);
             metrics.recordTransfer();
+            publish(currentTick, "change de véhicule à l’arrêt " + currentRide().from());
+        }
+    }
+
+    private void publish(long tick, String action) {
+        if (eventLog != null) {
+            eventLog.publish(new Event(tick, "Client " + id + " " + action));
         }
     }
 
