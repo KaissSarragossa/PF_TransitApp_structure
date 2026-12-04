@@ -22,16 +22,17 @@ import java.util.List;
  * @param tickPeriodNanos  durée actuelle d'un tick (plus courte en avance rapide)
  */
 public record Snapshot(long tick, List<VehicleView> vehicles, List<CustomerView> waiting,
-                       Stats stats, long publishedAtNanos, long tickPeriodNanos) {
+                       Stats stats, List<EventLog.Event> events, long publishedAtNanos, long tickPeriodNanos) {
 
     public Snapshot {
         vehicles = List.copyOf(vehicles);
         waiting = List.copyOf(waiting);
+        events = List.copyOf(events);
     }
 
     /** Prend la photo du monde à la fin d'un tick. Thread du moteur seulement. */
     static Snapshot capture(long tick, List<Bus> buses, List<Uber> ubers, List<Customer> customers,
-                            Metrics metrics, long tickPeriodNanos) {
+                            Metrics metrics, List<EventLog.Event> events, long tickPeriodNanos) {
         List<VehicleView> vehicles = new ArrayList<>(buses.size() + ubers.size());
         buses.forEach(b -> vehicles.add(b.view()));
         ubers.forEach(u -> vehicles.add(u.view()));
@@ -53,7 +54,7 @@ public record Snapshot(long tick, List<VehicleView> vehicles, List<CustomerView>
                 metrics.busFares(), metrics.busRevenueCents(), metrics.uberFares(), metrics.uberRevenueCents(),
                 metrics.averageTripPriceCents());
 
-        return new Snapshot(tick, vehicles, waiting, stats, System.nanoTime(), tickPeriodNanos);
+        return new Snapshot(tick, vehicles, waiting, stats, events, System.nanoTime(), tickPeriodNanos);
     }
 
     private static CustomerView view(Customer c) {

@@ -15,10 +15,26 @@ import java.util.Properties;
  *
  * @param seed graine de tous les choix au hasard (ville, clients, errance des Uber)
  */
-public record Settings(long seed, City city, Fleet fleet, Customers customers, Fares fares, int ticksPerSecond) {
+public record Settings(long seed, City city, Fleet fleet, Customers customers, Fares fares, int ticksPerSecond, int workerThreads) {
 
     /** Changer l'une de ces valeurs régénère la carte. */
-    public record City(int width, int height, double intersectionSpacing, int busLines) {
+    public enum RoadLayout {
+        ORGANIC, GRID;
+
+        static RoadLayout parse(String value) {
+            return switch (value) {
+                case "organique" -> ORGANIC;
+                case "damier" -> GRID;
+                default -> throw new IllegalArgumentException("city.roadLayout = " + value
+                        + " : organique ou damier attendu");
+            };
+        }
+    }
+
+    public record City(int width, int height, double intersectionSpacing, int busLines, RoadLayout roadLayout) {
+        public City(int width, int height, double intersectionSpacing, int busLines) {
+            this(width, height, intersectionSpacing, busLines, RoadLayout.ORGANIC);
+        }
     }
 
     public record Fleet(int busesPerLine, int busCapacity, int ubers) {
@@ -86,7 +102,8 @@ public record Settings(long seed, City city, Fleet fleet, Customers customers, F
                         (int) keys.integer("city.width", 800, 4800),
                         (int) keys.integer("city.height", 600, 3200),
                         keys.decimal("city.intersectionSpacing", 80, 400),
-                        (int) keys.integer("city.busLines", 1, 20)),
+                        (int) keys.integer("city.busLines", 1, 20),
+                        RoadLayout.parse(keys.raw("city.roadLayout"))),
                 new Fleet(
                         (int) keys.integer("fleet.busesPerLine", 1, 10),
                         (int) keys.integer("fleet.busCapacity", 1, 100),
@@ -102,6 +119,7 @@ public record Settings(long seed, City city, Fleet fleet, Customers customers, F
                         keys.decimal("fares.bus", 0, 50),
                         keys.decimal("fares.uberBase", 0, 50),
                         keys.decimal("fares.uberPerMinute", 0, 10)),
-                (int) keys.integer("engine.ticksPerSecond", 1, 200));
+                (int) keys.integer("engine.ticksPerSecond", 1, 200),
+                (int) keys.integer("engine.workerThreads", 1, 64));
     }
 }
