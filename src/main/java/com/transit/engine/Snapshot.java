@@ -12,6 +12,8 @@ import com.transit.trip.UberRide;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * État immuable du monde, publié par le moteur après chaque tick.
@@ -37,23 +39,51 @@ public record Snapshot(long tick, List<VehicleView> vehicles, List<CustomerView>
         ubers.forEach(u -> vehicles.add(u.view()));
 
         List<CustomerView> waiting = new ArrayList<>();
+        // FAIT Q2 : comptage pendant la construction de la liste d'attente.
+        Map<Integer, Integer> waitingByLine = new HashMap<>();
         long inTransit = 0;
         for (Customer c : customers) {
             if (c.isWaiting()) {
-                waiting.add(view(c));
+                CustomerView customer = view(c);
+                waiting.add(customer);
+                countWaitingBus(customer, waitingByLine);
             } else if (c.state() == Customer.State.IN_TRANSIT) {
                 inTransit++;
             }
         }
-        // TODO Q2 (★) : compter les clients en attente par ligne (Map<Integer, Integer>) — voir docs/QUESTIONS.md
-        // TODO Q3 (★) : taux d'occupation moyen des bus et bus le plus chargé — voir docs/QUESTIONS.md
+        // FAIT Q3 (★) : taux d'occupation moyen des bus et bus le plus chargé — voir docs/QUESTIONS.md
         int fullBuses = (int) buses.stream().filter(Bus::isFull).count();
         Stats stats = new Stats(metrics.spawned(), customers.size() - inTransit, inTransit, metrics.delivered(),
                 metrics.transfers(), metrics.averageWaitMinutes(), metrics.averageTripMinutes(), fullBuses,
                 metrics.busFares(), metrics.busRevenueCents(), metrics.uberFares(), metrics.uberRevenueCents(),
-                metrics.averageTripPriceCents());
+                metrics.averageTripPriceCents(), metrics.longestWaitMinutes(), waitingByLine, busOccupancy(vehicles));
 
         return new Snapshot(tick, vehicles, waiting, stats, System.nanoTime(), tickPeriodNanos);
+    }
+
+    private static void countWaitingBus(CustomerView customer, Map<Integer, Integer> waitingByLine) {
+        if (customer.mode() == CustomerView.Mode.BUS) {
+            waitingByLine.merge(customer.line(), 1, Integer::sum);
+        }
+    }
+
+    private static Occupancy busOccupancy(List<VehicleView> vehicles) {
+        long passengers = 0;
+        long seats = 0;
+        VehicleView busiest = null;
+        for (VehicleView vehicle : vehicles) {
+            if (vehicle.kind() == VehicleView.Kind.BUS) {
+                passengers += vehicle.passengers();
+                seats += vehicle.capacity();
+                if (busiest == null || vehicle.passengers() > busiest.passengers()) {
+                    busiest = vehicle;
+                }
+            }
+        }
+        return new Occupancy(seats == 0 ? 0 : (double) passengers / seats, busiest);
+    }
+
+    public record Occupancy(double rate, VehicleView busiest) {
     }
 
     private static CustomerView view(Customer c) {
@@ -71,6 +101,10 @@ public record Snapshot(long tick, List<VehicleView> vehicles, List<CustomerView>
     public record Stats(long spawned, long waiting, long inTransit, long delivered, long transfers,
                         double averageWaitMinutes, double averageTripMinutes, int fullBuses,
                         long busFares, long busRevenueCents, long uberFares, long uberRevenueCents,
-                        double averageTripPriceCents) {
+                        double averageTripPriceCents, double longestWaitMinutes,
+                        Map<Integer, Integer> waitingByLine, Occupancy busOccupancy) {
+        public Stats {
+            waitingByLine = Map.copyOf(waitingByLine);
+        }
     }
 }
