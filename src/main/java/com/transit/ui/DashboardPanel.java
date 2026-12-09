@@ -2,6 +2,11 @@ package com.transit.ui;
 
 import com.transit.engine.Simulation;
 import com.transit.engine.Snapshot;
+import com.transit.metrics.RunLog;
+import java.nio.file.Path;
+import java.util.concurrent.ExecutionException;
+import javax.swing.JOptionPane;
+import javax.swing.SwingWorker;
 
 import java.awt.Component;
 import java.awt.Dimension;
@@ -72,7 +77,8 @@ class DashboardPanel extends JPanel {
         rushHour.setAlignmentX(Component.LEFT_ALIGNMENT);
         rushHour.addActionListener(e -> simulation.spawner().setRushHour(!simulation.spawner().isRushHour()));
         add(rushHour);
-        // TODO Q4 (★) : bouton « Enregistrer la séance » qui écrit dans la table run_stats (JDBC) — voir docs/QUESTIONS.md
+        // FAIT Q4 (★) : bouton « Enregistrer la séance » qui écrit dans la table run_stats (JDBC) — voir docs/QUESTIONS.md
+        add(saveRunButton());
         add(Box.createVerticalStrut(25));
         add(label("Clients", 12));
         add(waiting);
@@ -97,6 +103,39 @@ class DashboardPanel extends JPanel {
         add(student);
         add(Box.createVerticalGlue());
         refresh();
+    }
+
+    private JButton saveRunButton() {
+        JButton button = new JButton("Enregistrer la séance");
+        button.setAlignmentX(Component.LEFT_ALIGNMENT);
+        button.addActionListener(event -> {
+            Snapshot snapshot = simulation.snapshot();
+            button.setEnabled(false);
+            new SwingWorker<Void, Void>() {
+                @Override
+                protected Void doInBackground() throws Exception {
+                    RunLog.save(Path.of("transit.db"), simulation.seed(), snapshot);
+                    return null;
+                }
+
+                @Override
+                protected void done() {
+                    try {
+                        get();
+                        JOptionPane.showMessageDialog(DashboardPanel.this, "Séance enregistrée.");
+                    } catch (InterruptedException exception) {
+                        Thread.currentThread().interrupt();
+                    } catch (ExecutionException exception) {
+                        JOptionPane.showMessageDialog(DashboardPanel.this,
+                                "Enregistrement impossible : " + exception.getCause().getMessage(),
+                                "Erreur d'enregistrement", JOptionPane.ERROR_MESSAGE);
+                    } finally {
+                        button.setEnabled(true);
+                    }
+                }
+            }.execute();
+        });
+        return button;
     }
 
     private JPanel controls() {
