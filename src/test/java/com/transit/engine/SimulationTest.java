@@ -87,7 +87,7 @@ class SimulationTest {
         Snapshot.Stats stats = simulation.snapshot().stats();
         assertTrue(stats.delivered() > 0);
         assertTrue(sawFullBus, "rush hour should fill at least one bus");
-        assertEquals(stats.spawned(), stats.waiting() + stats.inTransit() + stats.delivered());
+        assertEquals(stats.spawned(), stats.waiting() + stats.inTransit() + stats.delivered() + stats.abandoned());
         int onBoard = simulation.snapshot().vehicles().stream().mapToInt(VehicleView::passengers).sum();
         assertEquals(stats.inTransit(), onBoard, "customers in transit = passengers in buses and Ubers");
     }

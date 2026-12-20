@@ -78,4 +78,15 @@ class TripPlannerTest {
         int a = lineStops.get(0), b = lineStops.get(1);
         assertEquals(List.of(new BusRide(line.number(), a, b)), planner.planByBus(a, b));
     }
+
+    @Test
+    void repeatedPairUsesTheSameImmutableCachedResult() {
+        TripPlanner planner = new TripPlanner(TestMaps.cross(), TRANSFER_MINUTES);
+        List<BusRide> first = planner.planByBus(0, 6);
+        List<BusRide> second = planner.planByBus(0, 6);
+        assertTrue(first == second, "the cached list should be reused");
+        org.junit.jupiter.api.Assertions.assertThrows(UnsupportedOperationException.class,
+                () -> first.add(new BusRide(5, 0, 2)));
+    }
+
 }
