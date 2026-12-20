@@ -42,6 +42,12 @@ public class Main {
                 map.nodeCount(), map.edges().size(), map.busLines().size(), settings.city().busLines(),
                 (System.nanoTime() - start) / 1_000_000);
 
+        CityMap.GraphProfile profile = map.graphProfile();
+        String mostConnected = profile.mostConnected() < 0 ? "aucune"
+                : profile.mostConnected() + " (degré " + profile.maxDegree() + ")";
+        System.out.printf("[Graphe] Degré moyen : %.2f ; intersection la plus connectée : %s ; culs-de-sac : %d%n",
+                profile.averageDegree(), mostConnected, profile.deadEnds());
+
         // TODO Q9 (FAIT) : statistiques des lignes lues une seule fois en SQL après le chargement de la carte.
         CityReport.Report report = CityReport.generate(DB_FILE);
         System.out.println("[Statistiques SQL des lignes]");

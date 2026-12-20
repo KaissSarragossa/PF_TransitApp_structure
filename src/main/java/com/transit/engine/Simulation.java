@@ -56,6 +56,7 @@ public final class Simulation implements Runnable {
     private final CustomerSpawner spawner;
 
     private final int ticksPerSecond;
+    private final long seed;
     private final Fares fares;
     private long tick;
     private int nextCustomerId;
@@ -64,7 +65,8 @@ public final class Simulation implements Runnable {
     private volatile Snapshot snapshot;
 
     public Simulation(CityMap map, Settings settings) {
-        Random random = new Random(settings.seed());
+        seed = settings.seed();
+        Random random = new Random(seed);
         this.ticksPerSecond = settings.ticksPerSecond();
         this.fares = Fares.of(settings.fares());
         this.patienceTicks = (long) settings.customers().patienceMinutes() * Time.TICKS_PER_SIM_MINUTE;
@@ -160,6 +162,10 @@ public final class Simulation implements Runnable {
 
     private long tickPeriodNanos() {
         return 1_000_000_000L / ((long) ticksPerSecond * speed);
+    }
+
+    public long seed() {
+        return seed;
     }
 
     public Snapshot snapshot() {
