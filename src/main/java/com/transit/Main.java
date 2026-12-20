@@ -55,7 +55,15 @@ public class Main {
         System.out.printf("Ligne la plus longue : %d (%d nœuds)%n",
                 report.longestLine().line(), report.longestLine().nodes());
         Simulation simulation = new Simulation(map, settings);
-        simulation.start();
+        Thread engine = simulation.start();
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            engine.interrupt();
+            try {
+                engine.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, "simulation-shutdown"));
 
         SwingUtilities.invokeLater(() -> new MainWindow(map, simulation, choice.get().label()).setVisible(true));
     }

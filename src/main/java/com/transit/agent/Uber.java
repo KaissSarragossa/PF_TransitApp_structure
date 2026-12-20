@@ -12,8 +12,8 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * Agent proactif. Libre, il réserve la demande ouverte la plus proche (ou erre, sans jamais faire
- * demi-tour sauf en cul-de-sac) ; ensuite il va chercher le client, le prend à bord, puis roule
+ * Le dispatcher peut attribuer un client à un Uber libre. Sans attribution, l'Uber erre sans
+ * faire demi-tour sauf en cul-de-sac. Une fois attribué, il prend le client à bord puis roule
  * jusqu'au dépôt, chaque fois par la route la plus rapide. Il s'arrête une minute simulée à la prise
  * en charge et au dépôt, le temps que le client monte ou descende.
  */
@@ -48,9 +48,14 @@ public final class Uber implements Agent {
         this.dispatch = dispatch;
     }
 
+    /** Uber piloté par le dispatcher du moteur. */
+    public Uber(String id, CityMap map, int startNode, Random random) {
+        this(id, map, startNode, random, null);
+    }
+
     @Override
     public void update(long currentTick) {
-        if (customer == null) {
+        if (customer == null && requests != null) {
             claimNearestRequest();
         }
         if (stopTicksLeft > 0) {
@@ -81,13 +86,26 @@ public final class Uber implements Agent {
                     .toList();
         }
         for (Customer candidate : candidates) {
-            if (candidate.tryClaim()) {
-                customer = candidate;
-                onBoard = false;
-                driveTo(candidate.currentRide().from());
+            if (assign(candidate)) {
                 return;
             }
         }
+    }
+
+    /** Réserve le client et programme le trajet jusqu'au point de prise en charge. */
+    public boolean assign(Customer candidate) {
+        if (!isFree() || !candidate.tryClaim()) {
+            return false;
+        }
+        customer = candidate;
+        onBoard = false;
+        driveTo(candidate.currentRide().from());
+        return true;
+    }
+
+    /** Nœud à partir duquel cet Uber peut commencer un nouveau trajet. */
+    public int dispatchNode() {
+        return movement.targetNode();
     }
 
     /** À la prise en charge : prend le client à bord. Au dépôt : le fait descendre et redevient libre. */

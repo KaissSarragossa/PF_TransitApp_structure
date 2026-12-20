@@ -64,7 +64,8 @@ class StudentPanel extends JPanel {
         // TODO Q10 (FAIT) : zone calculée une fois au démarrage par BFS.
         lines.add("Zone de " + zone.maxDistance() + " min autour de l'arrêt " + zone.stopId()
                 + " : " + zone.intersectionCount() + " intersections");
-        // TODO Q11 : les 10 derniers événements, le plus récent en haut
+        // FAIT Q11 : le snapshot contient déjà les événements du plus récent au plus ancien.
+        snapshot.events().forEach(event -> lines.add(event.text()));
         show(lines.isEmpty() ? List.of(EMPTY) : lines);
     }
 
