@@ -24,6 +24,7 @@ public final class Metrics {
     private final LongAdder uberFares = new LongAdder();
     private final LongAdder uberRevenueCents = new LongAdder();
     private final LongAdder deliveredTripsPriceCents = new LongAdder();
+    private final LongAdder abandoned = new LongAdder();
 
     public double longestWaitMinutes() {
         return Time.ticksToMinutes(longestWaitTicks.get());
@@ -31,6 +32,14 @@ public final class Metrics {
 
     public void recordSpawn() {
         spawned.increment();
+    }
+
+    public void recordAbandon() {
+        abandoned.increment();
+    }
+
+    public long abandoned() {
+        return abandoned.sum();
     }
 
     // FAIT Q1 (★) : garder la plus longue attente avec un AtomicLong (accumulateAndGet) — voir docs/QUESTIONS.md

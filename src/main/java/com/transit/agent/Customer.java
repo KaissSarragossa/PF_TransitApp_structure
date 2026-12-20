@@ -30,7 +30,8 @@ public final class Customer implements Agent {
         /** Réservé par un Uber qui est en route. */
         ASSIGNED,
         IN_TRANSIT,
-        ARRIVED
+        ARRIVED,
+        GAVE_UP
     }
 
     private final int id;
@@ -112,6 +113,11 @@ public final class Customer implements Agent {
     }
 
     // ------------------------------------------------------------------ piloté par un Uber
+
+    /** Abandonne uniquement si le client attend encore ; une réservation Uber empêche l'abandon. */
+    public boolean giveUp() {
+        return state.compareAndSet(State.WAITING, State.GAVE_UP);
+    }
 
     /**
      * Appelé en même temps par tous les Uber libres qui veulent ce client.

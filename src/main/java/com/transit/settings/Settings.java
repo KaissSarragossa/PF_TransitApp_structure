@@ -5,6 +5,7 @@ import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.Properties;
 
 /**
@@ -21,7 +22,7 @@ public record Settings(long seed, City city, Fleet fleet, Customers customers, F
     public record City(int width, int height, double intersectionSpacing, int busLines) {
     }
 
-    public record Fleet(int busesPerLine, int busCapacity, int ubers) {
+    public record Fleet(int busesPerLine, int busCapacity, int ubers, String uberDispatch) {
     }
 
     /**
@@ -30,7 +31,7 @@ public record Settings(long seed, City city, Fleet fleet, Customers customers, F
      *                        {@code perMinute / spawnEveryTicks}
      */
     public record Customers(double perMinute, int spawnEveryTicks, double rushHourFactor, double terminusShare,
-                            double offNetworkShare, int transferMinutes) {
+                            double offNetworkShare, int transferMinutes, int patienceMinutes) {
     }
 
     /**
@@ -80,6 +81,10 @@ public record Settings(long seed, City city, Fleet fleet, Customers customers, F
 
     private static Settings from(Properties p) {
         Keys keys = new Keys(p);
+        String uberDispatch = p.getProperty("fleet.uberDispatch", "nearest").trim().toLowerCase(Locale.ROOT);
+        if (!uberDispatch.equals("nearest") && !uberDispatch.equals("fifo")) {
+            throw new IllegalArgumentException("fleet.uberDispatch doit valoir nearest ou fifo");
+        }
         return new Settings(
                 keys.integer("seed", Long.MIN_VALUE, Long.MAX_VALUE),
                 new City(
@@ -90,14 +95,16 @@ public record Settings(long seed, City city, Fleet fleet, Customers customers, F
                 new Fleet(
                         (int) keys.integer("fleet.busesPerLine", 1, 10),
                         (int) keys.integer("fleet.busCapacity", 1, 100),
-                        (int) keys.integer("fleet.ubers", 0, 100)),
+                        (int) keys.integer("fleet.ubers", 0, 100),
+                        uberDispatch),
                 new Customers(
                         keys.decimal("customers.perMinute", 0, 100),
                         (int) keys.integer("customers.spawnEveryTicks", 1, 600),
                         keys.decimal("customers.rushHourFactor", 1, 50),
                         keys.decimal("customers.terminusShare", 0, 1),
                         keys.decimal("customers.offNetworkShare", 0, 1),
-                        (int) keys.integer("customers.transferMinutes", 0, 60)),
+                        (int) keys.integer("customers.transferMinutes", 0, 60),
+                        (int) keys.integer("customers.patienceMinutes", 10, 600)),
                 new Fares(
                         keys.decimal("fares.bus", 0, 50),
                         keys.decimal("fares.uberBase", 0, 50),
