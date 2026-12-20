@@ -1,6 +1,7 @@
 package com.transit.ui;
 
 import com.transit.engine.Snapshot;
+import com.transit.trip.ServiceArea;
 
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
@@ -28,8 +29,10 @@ class StudentPanel extends JPanel {
             + "Voir docs/QUESTIONS.md et les TODO Q1 à Q15 dans le code.";
 
     private final List<JLabel> labels = new ArrayList<>();
+    private final ServiceArea.Zone zone;
 
-    StudentPanel() {
+    StudentPanel(ServiceArea.Zone zone) {
+        this.zone = zone;
         setBackground(Palette.BACKGROUND);
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
         setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -43,9 +46,12 @@ class StudentPanel extends JPanel {
         // TODO Q1 : plus longue attente avant de monter
         // TODO Q2 : clients en attente, ligne par ligne
         // TODO Q3 : taux d'occupation moyen des bus et bus le plus chargé
-        // TODO Q8 : nombre de clients qui ont abandonné
-        // TODO Q9 : statistiques des lignes calculées en SQL (ou dans la console)
-        // TODO Q10 : nombre d'intersections dans la zone de K minutes autour de l'arrêt le plus desservi
+        // TODO Q8 (FAIT) : nombre de clients ayant abandonné.
+        lines.add("Clients ayant abandonné : " + snapshot.stats().abandoned());
+        // TODO Q9 : statistiques SQL affichées au démarrage dans la console.
+        // TODO Q10 (FAIT) : zone calculée une fois au démarrage par BFS.
+        lines.add("Zone de " + zone.maxDistance() + " min autour de l'arrêt " + zone.stopId()
+                + " : " + zone.intersectionCount() + " intersections");
         // TODO Q11 : les 10 derniers événements, le plus récent en haut
         show(lines.isEmpty() ? List.of(EMPTY) : lines);
     }
