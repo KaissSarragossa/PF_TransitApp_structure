@@ -74,6 +74,9 @@ public final class CustomerSpawner {
 
     /** D'un arrêt ordinaire vers un terminus ({@code terminusShare} du temps) ou vers un autre arrêt. */
     private List<Ride> busTrip() {
+        if (departureStops.isEmpty()) {
+            return List.of();
+        }
         for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
             int origin = pick(departureStops);
             int destination = random.nextDouble() < settings.terminusShare() ? pick(terminals) : pick(departureStops);
@@ -93,7 +96,7 @@ public final class CustomerSpawner {
         if (offNetwork.isEmpty()) {
             return busTrip();
         }
-        int outside = pick(offNetwork), other = pick(random.nextBoolean() ? departureStops : offNetwork);
+        int outside = pick(offNetwork), other = pick(!departureStops.isEmpty() && random.nextBoolean() ? departureStops : offNetwork);
         if (outside == other) {
             return List.of();
         }
