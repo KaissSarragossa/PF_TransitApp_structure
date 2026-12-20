@@ -1,8 +1,10 @@
 package com.transit.engine;
 
+import com.transit.agent.CustomerView;
 import com.transit.graph.ShortestPath;
 import com.transit.map.MapGenerator;
 import com.transit.model.CityMap;
+import com.transit.model.Time;
 import com.transit.settings.Scenarios;
 import com.transit.settings.Settings;
 import com.transit.trip.Roads;
@@ -10,6 +12,7 @@ import com.transit.trip.Roads;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
 import java.util.function.ToIntBiFunction;
@@ -24,9 +27,43 @@ public final class DevelopmentMeasurements {
     }
 
     public static void main(String[] args) throws InterruptedException {
+        if (args.length == 1 && args[0].equals("q6")) {
+            compareUberDispatch();
+            return;
+        }
         measureRoutes();
         measureStressTest();
         compareCities();
+    }
+
+    private static void compareUberDispatch() {
+        Settings base = Scenarios.load("flotte-uber");
+        CityMap map = MapGenerator.generate(base.city(), base.seed());
+        int ticks = 10 * 60 * Time.TICKS_PER_SIM_MINUTE;
+        int trials = 3;
+        System.out.printf("Q6, flotte-uber : %d ticks, graine %d, %d Uber, %d threads%n",
+                ticks, base.seed(), base.fleet().ubers(), base.workerThreads());
+
+        for (int trial = 1; trial <= trials; trial++) {
+            for (String strategy : List.of("nearest", "fifo")) {
+                var fleet = new Settings.Fleet(base.fleet().busesPerLine(), base.fleet().busCapacity(),
+                        base.fleet().ubers(), strategy);
+                var settings = new Settings(base.seed(), base.city(), fleet, base.customers(),
+                        base.fares(), base.ticksPerSecond(), base.workerThreads());
+                try (var simulation = new Simulation(map, settings)) {
+                    for (int tick = 0; tick < ticks; tick++) {
+                        simulation.tick();
+                    }
+                    Snapshot snapshot = simulation.snapshot();
+                    long oldestUberWait = snapshot.waiting().stream()
+                            .filter(customer -> customer.mode() == CustomerView.Mode.UBER)
+                            .mapToLong(customer -> snapshot.tick() - customer.waitingSinceTick())
+                            .max().orElse(0);
+                    System.out.printf(Locale.ROOT, "Essai %d, %s : moyenne %.2f min, max file Uber %.2f min%n",
+                            trial, strategy, snapshot.stats().averageWaitMinutes(), Time.ticksToMinutes(oldestUberWait));
+                }
+            }
+        }
     }
 
     private static void measureRoutes() {
