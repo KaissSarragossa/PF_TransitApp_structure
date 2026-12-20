@@ -5,7 +5,9 @@ import com.transit.model.CityMap;
 import com.transit.trip.BusNetwork.Boarding;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Planifie les trajets des clients.
@@ -19,6 +21,8 @@ public final class TripPlanner {
 
     private final CityMap map;
     private final BusNetwork graph;
+    private record StopPair(int origin, int destination) { }
+    private final Map<StopPair, List<BusRide>> cache = new HashMap<>();
 
     /**
      * @param transferMinutes attente estimée à une correspondance, qui fait coûter du temps aux changements de ligne
@@ -28,7 +32,7 @@ public final class TripPlanner {
         this.graph = new BusNetwork(map, transferMinutes);
     }
 
-    // TODO Q7 (★★) : mémoriser les itinéraires déjà calculés (cache HashMap) — voir docs/QUESTIONS.md
+    // TODO Q7 (FAIT) : cache HashMap des itinéraires par paire d'arrêts.
     /**
      * @return les courses en bus les plus rapides de {@code origin} à {@code destination} (deux arrêts), ou
      *         une liste vide si c'est le même arrêt, si ce ne sont pas des arrêts, ou s'ils ne sont pas reliés
@@ -37,9 +41,14 @@ public final class TripPlanner {
         if (origin == destination || !map.isStop(origin) || !map.isStop(destination)) {
             return List.of();
         }
-        return ShortestPath.find(graph.boardingsAt(origin), b -> b.stop() == destination, graph::steps)
-                .map(path -> toRides(path.nodes()))
-                .orElse(List.of());
+        StopPair key = new StopPair(origin, destination);
+        return cache.computeIfAbsent(key, pair -> {
+            List<BusRide> rides = ShortestPath.find(graph.boardingsAt(pair.origin()),
+                            b -> b.stop() == pair.destination(), graph::steps)
+                    .map(path -> toRides(path.nodes()))
+                    .orElse(List.of());
+            return List.copyOf(rides);
+        });
     }
 
     /**

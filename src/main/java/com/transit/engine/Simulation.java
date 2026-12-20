@@ -8,13 +8,16 @@ import com.transit.agent.UberRequests;
 import com.transit.metrics.Metrics;
 import com.transit.model.BusLine;
 import com.transit.model.CityMap;
+import com.transit.model.Time;
 import com.transit.settings.Settings;
 import com.transit.trip.Fares;
 import com.transit.trip.Ride;
 import com.transit.trip.TripPlanner;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.PriorityQueue;
 import java.util.Random;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -51,6 +54,10 @@ public final class Simulation implements Runnable, AutoCloseable {
     private final BusStops busStops = new BusStops();
     private final Metrics metrics = new Metrics();
     private final UberRequests uberRequests = new UberRequests();
+    private record Abandonment(long deadline, Customer customer) { }
+    private final PriorityQueue<Abandonment> abandonments =
+            new PriorityQueue<>(Comparator.comparingLong(Abandonment::deadline));
+    private final long patienceTicks;
     private final CustomerSpawner spawner;
     private final Dispatcher dispatcher;
     private final EventLog eventLog = new EventLog();
@@ -58,6 +65,7 @@ public final class Simulation implements Runnable, AutoCloseable {
     private final ExecutorService workers;
 
     private final int ticksPerSecond;
+    private final long seed;
     private final Fares fares;
     private long tick;
     private int nextCustomerId;
@@ -66,9 +74,11 @@ public final class Simulation implements Runnable, AutoCloseable {
     private volatile Snapshot snapshot;
 
     public Simulation(CityMap map, Settings settings) {
-        Random random = new Random(settings.seed());
+        seed = settings.seed();
+        Random random = new Random(seed);
         this.ticksPerSecond = settings.ticksPerSecond();
         this.fares = Fares.of(settings.fares());
+        this.patienceTicks = (long) settings.customers().patienceMinutes() * Time.TICKS_PER_SIM_MINUTE;
         addBuses(map, settings.fleet());
         List<Integer> intersections = map.intersectionIds();
         for (int i = 1; i <= settings.fleet().ubers(); i++) {
@@ -77,7 +87,7 @@ public final class Simulation implements Runnable, AutoCloseable {
         }
         TripPlanner planner = new TripPlanner(map, settings.customers().transferMinutes());
         spawner = new CustomerSpawner(map, planner, random, settings.customers());
-        dispatcher = new Dispatcher(map);
+        dispatcher = new Dispatcher(map, settings.fleet().uberDispatch());
         workerThreads = settings.workerThreads();
         workers = Executors.newFixedThreadPool(workerThreads,
                 Thread.ofPlatform().daemon().name("simulation-worker-", 1).factory());
@@ -161,12 +171,20 @@ public final class Simulation implements Runnable, AutoCloseable {
         runPhase(customers, customer -> customer.boardIfPossible(tick));
 
         // 4. Bilan (un par un)
-        // TODO Q8 (★★) : retirer les clients qui abandonnent, avec une PriorityQueue triée par échéance — voir docs/QUESTIONS.md
+        // TODO Q8 (FAIT) : la file ne traite que les échéances atteintes ; les clients réservés ou montés sont ignorés.
+        while (!abandonments.isEmpty() && abandonments.peek().deadline() <= tick) {
+            Abandonment due = abandonments.poll();
+            if (due.customer().giveUp()) {
+                metrics.recordAbandon();
+            }
+        }
         // FAIT Q11 : vider la file après les producteurs.
         eventLog.drain();
-        customers.removeIf(c -> c.state() == Customer.State.ARRIVED);
+        customers.removeIf(c -> c.state() == Customer.State.ARRIVED || c.state() == Customer.State.GAVE_UP);
         for (List<Ride> trip : spawner.nextTrips()) {
-            customers.add(new Customer(nextCustomerId++, trip, tick, busStops, metrics, fares, eventLog));
+            Customer customer = new Customer(nextCustomerId++, trip, tick, busStops, metrics, fares, eventLog);
+            customers.add(customer);
+            abandonments.add(new Abandonment(tick + patienceTicks, customer));
             metrics.recordSpawn();
         }
         publishSnapshot();
@@ -205,6 +223,10 @@ public final class Simulation implements Runnable, AutoCloseable {
 
     private long tickPeriodNanos() {
         return 1_000_000_000L / ((long) ticksPerSecond * speed);
+    }
+
+    public long seed() {
+        return seed;
     }
 
     public Snapshot snapshot() {

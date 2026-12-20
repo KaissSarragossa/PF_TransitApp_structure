@@ -24,6 +24,7 @@ public final class Uber implements Agent {
     private final Movement movement;
     private final Random random;
     private final UberRequests requests;
+    private final String dispatch;
 
     private final Deque<Integer> route = new ArrayDeque<>();
     private Customer customer;
@@ -35,11 +36,16 @@ public final class Uber implements Agent {
     public static final int CAPACITY = 1;
 
     public Uber(String id, CityMap map, int startNode, Random random, UberRequests requests) {
+        this(id, map, startNode, random, requests, "nearest");
+    }
+
+    public Uber(String id, CityMap map, int startNode, Random random, UberRequests requests, String dispatch) {
         this.id = id;
         this.map = map;
         this.movement = new Movement(map, startNode);
         this.random = random;
         this.requests = requests;
+        this.dispatch = dispatch;
     }
 
     /** Uber piloté par le dispatcher du moteur. */
@@ -67,15 +73,19 @@ public final class Uber implements Agent {
         movement.step();
     }
 
-    /**
-     * Essaie les demandes ouvertes de la plus proche à la plus lointaine ; un autre Uber peut gagner n'importe laquelle.
-     */
+    /** Essaie les demandes selon la stratégie choisie ; tryClaim arbitre les Uber concurrents. */
+    // TODO Q6 (FAIT) : stratégie nearest ou FIFO.
     private void claimNearestRequest() {
-        Node here = map.node(movement.targetNode());
-        List<Customer> byDistance = requests.open().stream()
-                .sorted(Comparator.comparingDouble(c -> here.distanceTo(map.node(c.currentRide().from()))))
-                .toList();
-        for (Customer candidate : byDistance) {
+        List<Customer> candidates;
+        if ("fifo".equals(dispatch)) {
+            candidates = requests.fifo();
+        } else {
+            Node here = map.node(movement.targetNode());
+            candidates = requests.open().stream()
+                    .sorted(Comparator.comparingDouble(c -> here.distanceTo(map.node(c.currentRide().from()))))
+                    .toList();
+        }
+        for (Customer candidate : candidates) {
             if (assign(candidate)) {
                 return;
             }

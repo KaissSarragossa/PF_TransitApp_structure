@@ -139,4 +139,19 @@ class CustomerTest {
         }
         assertTrue(condition.getAsBoolean(), "condition not reached in 1000 ticks");
     }
+
+    @Test
+    void onlyAnUnreservedWaitingCustomerCanGiveUp() {
+        Customer waiting = customer(0, 3);
+        assertTrue(waiting.giveUp());
+        assertEquals(Customer.State.GAVE_UP, waiting.state());
+        assertFalse(waiting.giveUp());
+
+        Customer claimed = new Customer(20, List.of(new com.transit.trip.UberRide(4, 0)),
+                0, stops, metrics, FARES);
+        assertTrue(claimed.tryClaim());
+        assertFalse(claimed.giveUp(), "a customer reserved by an Uber must not abandon");
+        assertEquals(Customer.State.ASSIGNED, claimed.state());
+    }
+
 }
