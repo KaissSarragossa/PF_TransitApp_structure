@@ -19,6 +19,11 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.Random;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 import java.util.concurrent.locks.LockSupport;
 
 /**
@@ -28,7 +33,7 @@ import java.util.concurrent.locks.LockSupport;
  * <p>Chaque tick se déroule en quatre phases :
  * <ol>
  *   <li>les <b>bus</b> avancent, un par un, sur le thread du moteur ;</li>
- *   <li>les <b>Uber</b> agissent <b>en parallèle</b> : les libres se disputent les clients en attente (race n° 2) ;</li>
+ *   <li>les <b>Uber</b> agissent <b>en parallèle</b> : le moteur attribue les clients avant leur déplacement ;</li>
  *   <li>les <b>clients</b> réagissent <b>en parallèle</b> : montées et descentes se disputent les places
  *       des bus et les compteurs (races n° 1 et 3) ;</li>
  *   <li><b>bilan</b>, de retour sur le thread du moteur : les clients arrivés partent, de nouveaux
@@ -38,7 +43,7 @@ import java.util.concurrent.locks.LockSupport;
  * <p>Les autres threads (l'EDT de Swing) ne font que lire le dernier snapshot et basculer les
  * commandes volatiles (vitesse, pause, heure de pointe).
  */
-public final class Simulation implements Runnable {
+public final class Simulation implements Runnable, AutoCloseable {
 
     /** Si le moteur prend plus de retard que ça, il arrête d'essayer de rattraper. */
     private static final long MAX_LAG_NANOS = 250_000_000L;
@@ -54,8 +59,13 @@ public final class Simulation implements Runnable {
             new PriorityQueue<>(Comparator.comparingLong(Abandonment::deadline));
     private final long patienceTicks;
     private final CustomerSpawner spawner;
+    private final Dispatcher dispatcher;
+    private final EventLog eventLog = new EventLog();
+    private final int workerThreads;
+    private final ExecutorService workers;
 
     private final int ticksPerSecond;
+    private final long seed;
     private final Fares fares;
     private long tick;
     private int nextCustomerId;
@@ -64,7 +74,8 @@ public final class Simulation implements Runnable {
     private volatile Snapshot snapshot;
 
     public Simulation(CityMap map, Settings settings) {
-        Random random = new Random(settings.seed());
+        seed = settings.seed();
+        Random random = new Random(seed);
         this.ticksPerSecond = settings.ticksPerSecond();
         this.fares = Fares.of(settings.fares());
         this.patienceTicks = (long) settings.customers().patienceMinutes() * Time.TICKS_PER_SIM_MINUTE;
@@ -72,10 +83,14 @@ public final class Simulation implements Runnable {
         List<Integer> intersections = map.intersectionIds();
         for (int i = 1; i <= settings.fleet().ubers(); i++) {
             int start = intersections.get(random.nextInt(intersections.size()));
-            ubers.add(new Uber("UBER-" + i, map, start, random, uberRequests, settings.fleet().uberDispatch()));
+            ubers.add(new Uber("UBER-" + i, map, start, random));
         }
         TripPlanner planner = new TripPlanner(map, settings.customers().transferMinutes());
         spawner = new CustomerSpawner(map, planner, random, settings.customers());
+        dispatcher = new Dispatcher(map, settings.fleet().uberDispatch());
+        workerThreads = settings.workerThreads();
+        workers = Executors.newFixedThreadPool(workerThreads,
+                Thread.ofPlatform().daemon().name("simulation-worker-", 1).factory());
         publishSnapshot();
     }
 
@@ -99,10 +114,23 @@ public final class Simulation implements Runnable {
 
     @Override
     public void run() {
+        try {
+            runLoop();
+        } finally {
+            close();
+        }
+    }
+
+    private void runLoop() {
         long nextTick = System.nanoTime();
         while (!Thread.currentThread().isInterrupted()) {
             if (!paused) {
-                tick();
+                try {
+                    advanceTick();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
             }
             nextTick += tickPeriodNanos();
             long wait = nextTick - System.nanoTime();
@@ -116,6 +144,15 @@ public final class Simulation implements Runnable {
 
     /** Fait avancer le monde d'un tick. Thread du moteur seulement (ou tests). */
     public void tick() {
+        try {
+            advanceTick();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Tick interrompu", e);
+        }
+    }
+
+    private void advanceTick() throws InterruptedException {
         tick++;
 
         // 1. Bus (un par un)
@@ -124,16 +161,14 @@ public final class Simulation implements Runnable {
         }
         busStops.refresh(buses);
 
-        // 2. Uber (en parallèle) : les Uber libres se disputent les demandes ouvertes
-        // TODO Q12 (★★★) : un dispatcher central qui apparie Uber et clients (PriorityQueue de paires) — voir docs/QUESTIONS.md
+        // FAIT Q12 : le moteur attribue les demandes avant la phase parallèle des Uber.
         uberRequests.refresh(customers);
-        ubers.parallelStream().forEach(u -> u.update(tick));
+        dispatcher.assign(ubers, uberRequests.open());
+        runPhase(ubers, uber -> uber.update(tick));
 
-        // 3. Clients (en parallèle), en deux temps : tout le monde descend, puis tout le monde monte.
-        //    parallelStream() ne rend la main qu'une fois tous les clients traités.
-        // TODO Q13 (★★★) : remplacer parallelStream par un ExecutorService (invokeAll) — voir docs/QUESTIONS.md
-        customers.parallelStream().forEach(c -> c.getOffIfArrived(tick));
-        customers.parallelStream().forEach(c -> c.boardIfPossible(tick));
+        // FAIT Q13 : tous les clients descendent avant que les montées commencent.
+        runPhase(customers, customer -> customer.getOffIfArrived(tick));
+        runPhase(customers, customer -> customer.boardIfPossible(tick));
 
         // 4. Bilan (un par un)
         // TODO Q8 (FAIT) : la file ne traite que les échéances atteintes ; les clients réservés ou montés sont ignorés.
@@ -143,10 +178,11 @@ public final class Simulation implements Runnable {
                 metrics.recordAbandon();
             }
         }
-        // TODO Q11 (★★★) : vider le journal des événements (ConcurrentLinkedQueue) et garder les 10 derniers — voir docs/QUESTIONS.md
+        // FAIT Q11 : vider la file après les producteurs.
+        eventLog.drain();
         customers.removeIf(c -> c.state() == Customer.State.ARRIVED || c.state() == Customer.State.GAVE_UP);
         for (List<Ride> trip : spawner.nextTrips()) {
-            Customer customer = new Customer(nextCustomerId++, trip, tick, busStops, metrics, fares);
+            Customer customer = new Customer(nextCustomerId++, trip, tick, busStops, metrics, fares, eventLog);
             customers.add(customer);
             abandonments.add(new Abandonment(tick + patienceTicks, customer));
             metrics.recordSpawn();
@@ -154,12 +190,43 @@ public final class Simulation implements Runnable {
         publishSnapshot();
     }
 
+    /** Répartit une phase en tranches équilibrées et attend tous les résultats. */
+    private <T> void runPhase(List<T> agents, Consumer<T> update) throws InterruptedException {
+        int slices = Math.min(workerThreads, agents.size());
+        List<Callable<Void>> tasks = new ArrayList<>(slices);
+        for (int slice = 0; slice < slices; slice++) {
+            int start = (int) ((long) slice * agents.size() / slices);
+            int end = (int) ((long) (slice + 1) * agents.size() / slices);
+            List<T> batch = agents.subList(start, end);
+            tasks.add(() -> {
+                batch.forEach(update);
+                return null;
+            });
+        }
+        try {
+            for (var result : workers.invokeAll(tasks)) {
+                result.get();
+            }
+        } catch (ExecutionException e) {
+            throw new IllegalStateException("Erreur pendant une phase de simulation", e.getCause());
+        }
+    }
+
+    @Override
+    public void close() {
+        workers.shutdown();
+    }
+
     private void publishSnapshot() {
-        snapshot = Snapshot.capture(tick, buses, ubers, customers, metrics, tickPeriodNanos());
+        snapshot = Snapshot.capture(tick, buses, ubers, customers, metrics, eventLog.recent(), tickPeriodNanos());
     }
 
     private long tickPeriodNanos() {
         return 1_000_000_000L / ((long) ticksPerSecond * speed);
+    }
+
+    public long seed() {
+        return seed;
     }
 
     public Snapshot snapshot() {

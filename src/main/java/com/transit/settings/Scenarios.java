@@ -21,9 +21,8 @@ public final class Scenarios {
 
     /** Dans l'ordre où la fenêtre de choix les propose. */
     public static final List<String> BUNDLED = List.of(
-        "gros-bus", "plus-de-bus", "sans-uber", "flotte-uber", "correspondances-cheres",
-        "terminus-populaires", "ville-dense", "grande-ville", "stress-test", "uber-fifo"
-    );
+            "gros-bus", "plus-de-bus", "sans-uber", "flotte-uber", "correspondances-cheres",
+            "terminus-populaires", "ville-dense", "grande-ville", "stress-test", "damier");
 
     private static final String DESCRIPTION_PREFIX = "# Scénario :";
 

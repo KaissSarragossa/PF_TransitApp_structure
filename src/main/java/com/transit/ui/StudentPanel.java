@@ -2,6 +2,8 @@ package com.transit.ui;
 
 import com.transit.engine.Snapshot;
 import com.transit.trip.ServiceArea;
+import com.transit.agent.VehicleView;
+import java.util.Map;
 
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
@@ -26,7 +28,7 @@ class StudentPanel extends JPanel {
     /** Largeur du texte, en pixels, pour qu'il passe à la ligne dans la boîte. */
     private static final int TEXT_WIDTH = 210;
     private static final String EMPTY = "Vos fonctionnalités s'afficheront ici. "
-            + "Voir docs/QUESTIONS.md et les TODO Q1 à Q15 dans le code.";
+            + "Voir docs/QUESTIONS.md et les FAIT Q1 à Q15 dans le code.";
 
     private final List<JLabel> labels = new ArrayList<>();
     private final ServiceArea.Zone zone;
@@ -43,16 +45,27 @@ class StudentPanel extends JPanel {
 
     void refresh(Snapshot snapshot) {
         List<String> lines = new ArrayList<>();
-        // TODO Q1 : plus longue attente avant de monter
-        // TODO Q2 : clients en attente, ligne par ligne
-        // TODO Q3 : taux d'occupation moyen des bus et bus le plus chargé
+        // FAIT Q1 : plus longue attente avant de monter
+        lines.add(String.format("Plus longue attente : %.1f min", snapshot.stats().longestWaitMinutes()));
+        // FAIT Q2 : clients en attente, ligne par ligne
+        snapshot.stats().waitingByLine().entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .forEach(entry -> lines.add("Ligne " + entry.getKey() + " : " + entry.getValue() + " client(s)"));
+        // FAIT Q3 : taux d'occupation moyen des bus et bus le plus chargé
+        Snapshot.Occupancy occupancy = snapshot.stats().busOccupancy();
+        VehicleView busiest = occupancy.busiest();
+        String mostLoaded = busiest == null ? "aucun bus"
+                : String.format("%s (%d/%d)", busiest.id(), busiest.passengers(), busiest.capacity());
+        lines.add(String.format("Occupation moyenne : %.0f %% — plus chargé : %s",
+                occupancy.rate() * 100, mostLoaded));
         // TODO Q8 (FAIT) : nombre de clients ayant abandonné.
         lines.add("Clients ayant abandonné : " + snapshot.stats().abandoned());
         // TODO Q9 : statistiques SQL affichées au démarrage dans la console.
         // TODO Q10 (FAIT) : zone calculée une fois au démarrage par BFS.
         lines.add("Zone de " + zone.maxDistance() + " min autour de l'arrêt " + zone.stopId()
                 + " : " + zone.intersectionCount() + " intersections");
-        // TODO Q11 : les 10 derniers événements, le plus récent en haut
+        // FAIT Q11 : le snapshot contient déjà les événements du plus récent au plus ancien.
+        snapshot.events().forEach(event -> lines.add(event.text()));
         show(lines.isEmpty() ? List.of(EMPTY) : lines);
     }
 

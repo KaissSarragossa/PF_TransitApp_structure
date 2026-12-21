@@ -20,16 +20,53 @@ record RoadLayout(List<Point> intersections, List<Edge> roads) {
     /** Points tirés au hasard par l'échantillonneur ; assez pour remplir même la ville la plus dense permise. */
     static final int SAMPLING_ATTEMPTS = 30_000;
 
+    /** Décalage maximal d'une intersection du damier, en pixels. */
+    private static final double GRID_JITTER = 5;
+
     record Point(double x, double y) {
         double distanceTo(Point o) {
             return Math.hypot(x - o.x, y - o.y);
         }
     }
 
-    // TODO Q15 (★★★) : second mode de génération : une ville en damier (tableau 2D) — voir docs/QUESTIONS.md
+    // FAIT Q15 : sélectionner le mode de génération des rues.
     static RoadLayout generate(Settings.City city, Random rng) {
+        if (city.roadLayout() == Settings.RoadLayout.GRID) {
+            return grid(city, rng);
+        }
         List<Point> intersections = sampleIntersections(city, rng);
         return new RoadLayout(intersections, gabrielGraph(intersections));
+    }
+
+    /** Génère une grille centrée et réserve la place du décalage dans la marge utile. */
+    private static RoadLayout grid(Settings.City city, Random rng) {
+        double spacing = city.intersectionSpacing();
+        int columns = 1 + (int) ((city.width() - 2 * (MARGIN + GRID_JITTER)) / spacing);
+        int rows = 1 + (int) ((city.height() - 2 * (MARGIN + GRID_JITTER)) / spacing);
+        double left = (city.width() - (columns - 1) * spacing) / 2;
+        double top = (city.height() - (rows - 1) * spacing) / 2;
+        int[][] ids = new int[rows][columns];
+        List<Point> intersections = new ArrayList<>(rows * columns);
+        List<Edge> roads = new ArrayList<>();
+        for (int row = 0; row < rows; row++) {
+            for (int col = 0; col < columns; col++) {
+                ids[row][col] = intersections.size();
+                intersections.add(new Point(left + col * spacing + rng.nextDouble(-GRID_JITTER, GRID_JITTER),
+                        top + row * spacing + rng.nextDouble(-GRID_JITTER, GRID_JITTER)));
+            }
+        }
+        for (int row = 0; row < rows; row++) {
+            for (int col = 0; col < columns; col++) {
+                int id = ids[row][col];
+                if (col + 1 < columns) {
+                    roads.add(new Edge(id, ids[row][col + 1]));
+                }
+                if (row + 1 < rows) {
+                    roads.add(new Edge(id, ids[row + 1][col]));
+                }
+            }
+        }
+        return new RoadLayout(intersections, roads);
     }
 
     /**
